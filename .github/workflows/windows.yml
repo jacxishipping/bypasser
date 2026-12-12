@@ -70,6 +70,22 @@ jobs:
           & (Join-Path $tmp 'tr4mpass-onefile.exe') --version
           if ($LASTEXITCODE -ne 0) { throw "one-file smoke test failed" }
 
+      - name: GUI smoke test
+        shell: pwsh
+        run: |
+          $tmp = Join-Path $env:RUNNER_TEMP 'tp_gui'
+          Expand-Archive -Path (Get-ChildItem dist/tr4mpass-*-windows-x64.zip).FullName `
+                         -DestinationPath $tmp -Force
+          $gui = Start-Process (Join-Path $tmp 'tr4mpass-gui.exe') -PassThru
+          for ($i = 0; $i -lt 20 -and $gui.MainWindowHandle -eq 0; $i++) {
+            Start-Sleep -Milliseconds 250
+            $gui.Refresh()
+          }
+          if ($gui.MainWindowHandle -eq 0) { throw "GUI window did not appear" }
+          if (-not $gui.Responding) { throw "GUI is not responding" }
+          [void]$gui.CloseMainWindow()
+          if (-not $gui.WaitForExit(10000)) { $gui.Kill(); throw "GUI did not close" }
+
       - name: Launcher smoke test (-NoWait)
         shell: powershell
         run: |

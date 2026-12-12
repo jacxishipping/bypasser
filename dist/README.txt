@@ -8,6 +8,10 @@ so nothing has to be installed and no WSL/MSYS2 shell is required.
   tr4mpass.exe --version      print the version
   tr4mpass.exe --detect-only  detect a connected device
 
+tr4mpass-gui.exe is a window front-end for the same tool: it detects
+the device, runs a bypass and shows the log in the window. Double-click
+it (or tr4mpass.exe) -- no terminal is needed.
+
 Or run start.ps1 (next to this README) for a guided launch: it finds
 the exe, detects the device, walks you through DFU mode if nothing is
 found, and then starts the tool.

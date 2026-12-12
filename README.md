@@ -201,7 +201,9 @@ make onefile     # optional: single self-extracting exe instead of the folder
 The exe carries a version resource and a Windows 7-11 application manifest
 (`res/tr4mpass.rc`, built with `windres`). `start.ps1` is the native launcher
 (the Windows counterpart of `start.sh`): it detects the device, guides you
-into DFU mode, then runs the tool.
+into DFU mode, then runs the tool. `make gui` (also part of `make dist`)
+builds `tr4mpass-gui.exe`, a native Win32 window that runs the tool and
+streams its output -- see [docs/WINDOWS.md](docs/WINDOWS.md).
 
 See [docs/WINDOWS.md](docs/WINDOWS.md) for details, the USB driver setup, and
 how the POSIX compatibility layer works.

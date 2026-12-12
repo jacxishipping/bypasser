@@ -83,7 +83,8 @@ $(WINRES): res/tr4mpass.rc res/tr4mpass.manifest include/tr4mpass.h
 
 clean:
 	find src -name '*.o' -delete
-	rm -f $(TARGET) $(TEST_TARGET) $(MOCK_TARGET) .build-flags $(CHIP_DB_CANARY_BIN) $(WINRES)
+	rm -f $(TARGET) $(TEST_TARGET) $(MOCK_TARGET) .build-flags $(CHIP_DB_CANARY_BIN) $(WINRES) \
+	      $(GUI_EXE) $(GUI_RES)
 	find tests -name '*.o' -delete 2>/dev/null || true
 
 # ------------------------------------------------------------------ #
@@ -221,12 +222,36 @@ TR4MPASS_VERSION := $(shell sed -n 's/.*define TR4MPASS_VERSION "\(.*\)"/\1/p' i
 DIST_DIR = dist
 DIST_ZIP = $(DIST_DIR)/tr4mpass-$(TR4MPASS_VERSION)-windows-x64.zip
 
-dist: $(TARGET)
+# ------------------------------------------------------------------ #
+# Native Win32 GUI front-end.                                        #
+#                                                                    #
+# A small windows-subsystem program that runs tr4mpass.exe hidden    #
+# and streams its output into a window.  It deliberately does not    #
+# use the POSIX compatibility headers, so it is compiled with its    #
+# own flags instead of $(CFLAGS).                                     #
+# ------------------------------------------------------------------ #
+GUI_DIR    = tools/gui
+GUI_SRC    = $(GUI_DIR)/tr4mpass_gui.c
+GUI_RC     = $(GUI_DIR)/tr4mpass_gui.rc
+GUI_RES    = $(GUI_DIR)/tr4mpass_gui.res
+GUI_EXE    = tr4mpass-gui.exe
+GUI_CFLAGS = -Wall -Wextra -std=c99 -O2
+GUI_LDFLAGS = -mwindows -lcomctl32 -lgdi32 -luser32
+
+gui: $(GUI_EXE)
+
+$(GUI_EXE): $(GUI_SRC) $(GUI_RES)
+	$(CC) $(GUI_CFLAGS) -o $@ $(GUI_SRC) $(GUI_RES) $(GUI_LDFLAGS)
+
+$(GUI_RES): $(GUI_RC) $(GUI_DIR)/tr4mpass_gui.manifest include/tr4mpass.h
+	$(WINDRES) -Iinclude -I$(GUI_DIR) -O coff -o $@ $(GUI_RC)
+
+dist: $(TARGET) gui
 	sh scripts/package-win.sh $(DIST_DIR)
 
 # UCRT64 has no zip binary, so archive with PowerShell.
 zip: dist
-	powershell -NoProfile -Command "Compress-Archive -Path '$(DIST_DIR)/tr4mpass.exe','$(DIST_DIR)/*.dll','$(DIST_DIR)/start.ps1','$(DIST_DIR)/README.txt' -DestinationPath '$(DIST_ZIP)' -Force"
+	powershell -NoProfile -Command "Compress-Archive -Path '$(DIST_DIR)/tr4mpass.exe','$(DIST_DIR)/tr4mpass-gui.exe','$(DIST_DIR)/*.dll','$(DIST_DIR)/start.ps1','$(DIST_DIR)/README.txt' -DestinationPath '$(DIST_ZIP)' -Force"
 
 # ------------------------------------------------------------------ #
 # Single-file distribution.                                          #
@@ -246,5 +271,5 @@ onefile: zip
 	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/onefile/build_payload.ps1 \
 	    -Launcher '$(ONEFILE_LAUNCHER)' -Payload '$(DIST_ZIP)' -Output '$(ONEFILE_EXE)'
 
-.PHONY: dist zip onefile
+.PHONY: dist zip onefile gui
 endif

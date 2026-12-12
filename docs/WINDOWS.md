@@ -47,7 +47,8 @@ make dist
 ```
 
 This creates `dist/` containing `tr4mpass.exe` plus every non-system DLL it
-depends on, `start.ps1` (the guided launcher, see below), and a `README.txt`.
+depends on, `tr4mpass-gui.exe` (see below), `start.ps1` (the guided launcher,
+see below), and a `README.txt`.
 Copy that folder to any 64-bit Windows 10/11 machine and run `tr4mpass.exe`
 -- nothing else needs to be installed.
 
@@ -70,6 +71,25 @@ arguments, console output and the exit code. Later runs reuse the unpacked
 files -- delete them to force a fresh unpack. When it is double-clicked (a
 console it owns itself) it waits for Enter before closing, so the output
 stays readable; started from a shell it returns immediately.
+
+## 4a. Graphical front-end (`tr4mpass-gui.exe`)
+
+`make gui` builds a small native Win32 window around the command-line tool
+(it is also built by `make dist`). It needs no runtime beyond the DLLs already
+in `dist/`.
+
+- **Detect device** runs the tool with `-d` (detect only).
+- **Start** runs the full pipeline; the mode radios map to the CLI flags
+  (`Path A` = `-a`, `Path B` = `-b`, `Activate only` = `--activate-only`,
+  `Probe Albert` = `--probe-albert`, `Auto` = no flag).
+- **Verbose** / **Dry run** add `-v` / `-n`; the `CPID` and `ECID` boxes add
+  `--cpid <hex>` / `--ecid <hex>`.
+- **Stop** terminates a run; **Clear** empties the log.
+
+The tool's output (stdout and stderr) is streamed into the log pane and the
+exit code is shown in the status bar. The GUI looks for `tr4mpass.exe` beside
+itself first, then in `dist\` -- keep it in the same folder as the tool and
+its DLLs, otherwise it reports that the tool was not found.
 
 ## 4b. Guided launcher (`start.ps1`)
 
