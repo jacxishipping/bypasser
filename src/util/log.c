@@ -3,6 +3,11 @@
 #include <unistd.h>
 #include "util/log.h"
 
+/* The Windows compatibility shim redefines this to enable VT processing. */
+#ifndef TP_ANSI_ISATTY
+#define TP_ANSI_ISATTY(fd) isatty(fd)
+#endif
+
 #define ANSI_RESET  "\033[0m"
 #define ANSI_WHITE  "\033[37m"
 #define ANSI_GREEN  "\033[32m"
@@ -15,7 +20,7 @@ static int         g_use_color = -1;  /* -1 = uninitialized */
 static int should_use_color(void)
 {
     if (g_use_color == -1)
-        g_use_color = isatty(STDERR_FILENO);
+        g_use_color = TP_ANSI_ISATTY(STDERR_FILENO);
     return g_use_color;
 }
 

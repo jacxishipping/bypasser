@@ -2,6 +2,23 @@ CC       = cc
 CFLAGS   = -Wall -Wextra -std=c99 -D_GNU_SOURCE -O2
 LDFLAGS  =
 
+# ------------------------------------------------------------------ #
+# Native Windows (MinGW-w64) support.                                 #
+#                                                                    #
+# On Windows the POSIX headers the sources include (sys/socket.h,    #
+# netinet/in.h, arpa/inet.h, ...) do not exist, so the stub headers  #
+# in include/compat/win32 are put on the search path and            #
+# include/compat/win32_compat.h is force-included to map the POSIX   #
+# names onto WinSock and the CRT.  Linking needs ws2_32.             #
+# ------------------------------------------------------------------ #
+ifeq ($(OS),Windows_NT)
+    WINDRES  = windres
+    WINRES   = res/tr4mpass.res
+    EXTRA_OBJS = $(WINRES)
+    CFLAGS  += -Iinclude/compat/win32 -include compat/win32_compat.h
+    LDFLAGS += -lws2_32
+endif
+
 # Library discovery via pkg-config (warn but do not fail if missing)
 PKG_LIBS = libimobiledevice-1.0 libirecovery-1.0 libusb-1.0 \
            libplist-2.0 openssl libcurl libssh2
@@ -47,8 +64,12 @@ TARGET   = tr4mpass
 
 all: .build-flags $(TARGET)
 
-$(TARGET): .chip-db-canary $(OBJS)
-	$(CC) $(CFLAGS) -o $@ $(OBJS) $(LDFLAGS)
+$(TARGET): .chip-db-canary $(OBJS) $(EXTRA_OBJS)
+	$(CC) $(CFLAGS) -o $@ $(OBJS) $(EXTRA_OBJS) $(LDFLAGS)
+
+# Windows version resource + application manifest (see res/tr4mpass.rc).
+$(WINRES): res/tr4mpass.rc res/tr4mpass.manifest include/tr4mpass.h
+	$(WINDRES) -Iinclude -Ires -O coff -o $@ res/tr4mpass.rc
 
 %.o: %.c
 	$(CC) $(CFLAGS) -Iinclude -c -o $@ $<
@@ -62,7 +83,7 @@ $(TARGET): .chip-db-canary $(OBJS)
 
 clean:
 	find src -name '*.o' -delete
-	rm -f $(TARGET) $(TEST_TARGET) $(MOCK_TARGET) .build-flags $(CHIP_DB_CANARY_BIN)
+	rm -f $(TARGET) $(TEST_TARGET) $(MOCK_TARGET) .build-flags $(CHIP_DB_CANARY_BIN) $(WINRES)
 	find tests -name '*.o' -delete 2>/dev/null || true
 
 # ------------------------------------------------------------------ #
@@ -96,6 +117,14 @@ CHIP_DB_CANARY_BIN = tests/chip_db_canary.bin
 TEST_UNITS  = src/device/chip_db.c src/bypass/bypass.c src/util/log.c \
               src/util/env_config.c
 
+# Windows builds need the POSIX shims (setenv/getenv/empty-env table)
+# in the test binary too, otherwise the tests link against MinGW's own
+# setenv, which deletes a variable set to an empty value.
+ifeq ($(OS),Windows_NT)
+TEST_UNITS += src/util/win32_compat.c
+TEST_LDFLAGS = -lws2_32
+endif
+
 # Sections linked by both `make test` (hw-independent) and `make test-mocks`.
 TEST_SECT_CORE = tests/test_main.c tests/test_parsing.c tests/test_chip_db.c \
                  tests/test_bypass_probe.c tests/test_constants.c \
@@ -118,7 +147,7 @@ test: $(TEST_TARGET)
 # The hw-independent target replaces the mock-only sections with empty
 # stubs so run_tests still finds run_ramdisk_tests / run_ssh_jailbreak_tests.
 $(TEST_TARGET): $(TEST_SECT_CORE) $(TEST_UNITS) tests/mock_section_stubs.c
-	$(CC) $(TEST_CFLAGS) -o $@ $^
+	$(CC) $(TEST_CFLAGS) -o $@ $^ $(TEST_LDFLAGS)
 
 # ------------------------------------------------------------------ #
 # Mock test target: full suite against mocked hardware libraries.     #
@@ -168,8 +197,54 @@ ifeq ($(HAVE_IRECV_NOTIFY),1)
 endif
 MOCK_LDFLAGS  = $(shell pkg-config --libs $(MOCK_PKG_LIBS) 2>/dev/null)
 
+# On Windows the mock build needs the same POSIX shims as the main build,
+# and the mocked library functions must be declared without dllimport so
+# the mock definitions satisfy the references (the real libraries are not
+# linked here).  IRECV_API is overridable by design; libcurl uses
+# CURL_STATICLIB for the same effect.
+ifeq ($(OS),Windows_NT)
+    MOCK_CFLAGS  += -Iinclude/compat/win32 -include compat/win32_compat.h -DIRECV_API= -DCURL_STATICLIB
+    MOCK_LDFLAGS += -lws2_32
+endif
+
 test-mocks: $(MOCK_TARGET)
 	./$(MOCK_TARGET)
 
 $(MOCK_TARGET): $(MOCK_ALL_SRCS)
 	$(CC) $(MOCK_CFLAGS) -o $@ $^ $(MOCK_LDFLAGS)
+
+# ------------------------------------------------------------------ #
+# Self-contained Windows distribution folder (exe + MinGW DLLs).     #
+# ------------------------------------------------------------------ #
+ifeq ($(OS),Windows_NT)
+TR4MPASS_VERSION := $(shell sed -n 's/.*define TR4MPASS_VERSION "\(.*\)"/\1/p' include/tr4mpass.h)
+DIST_DIR = dist
+DIST_ZIP = $(DIST_DIR)/tr4mpass-$(TR4MPASS_VERSION)-windows-x64.zip
+
+dist: $(TARGET)
+	sh scripts/package-win.sh $(DIST_DIR)
+
+# UCRT64 has no zip binary, so archive with PowerShell.
+zip: dist
+	powershell -NoProfile -Command "Compress-Archive -Path '$(DIST_DIR)/tr4mpass.exe','$(DIST_DIR)/*.dll','$(DIST_DIR)/start.ps1','$(DIST_DIR)/README.txt' -DestinationPath '$(DIST_ZIP)' -Force"
+
+# ------------------------------------------------------------------ #
+# Single-file distribution.                                          #
+#                                                                    #
+# The tool cannot be linked statically (dllimport-only import libs), #
+# so the one-file exe is a small launcher with the dist payload      #
+# appended.  It unpacks on first run and then starts tr4mpass.exe.   #
+# ------------------------------------------------------------------ #
+ONEFILE_DIR   = build/onefile
+ONEFILE_LAUNCHER = $(ONEFILE_DIR)/tr4mpass-launcher.exe
+ONEFILE_EXE   = $(DIST_DIR)/tr4mpass-$(TR4MPASS_VERSION)-windows-x64-onefile.exe
+
+onefile: zip
+	mkdir -p $(ONEFILE_DIR)
+	$(CC) -Wall -Wextra -std=c99 -O2 -o $(ONEFILE_LAUNCHER) tools/onefile/launcher.c \
+	    -lshell32 -luser32 -static
+	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/onefile/build_payload.ps1 \
+	    -Launcher '$(ONEFILE_LAUNCHER)' -Payload '$(DIST_ZIP)' -Output '$(ONEFILE_EXE)'
+
+.PHONY: dist zip onefile
+endif

@@ -43,6 +43,14 @@ static void print_banner(void)
 
 static void print_usage(const char *prog)
 {
+    /* Windows argv[0] is always a full path -- show just the file name. */
+    const char *base = prog;
+    if (prog) {
+        for (const char *p = prog; *p; ++p)
+            if (*p == '/' || *p == '\\')
+                base = p + 1;
+    }
+
     printf("Usage: %s [OPTIONS]\n\n"
            "Options:\n"
            "  -v, --verbose          Enable debug logging + env summary\n"
@@ -54,8 +62,9 @@ static void print_usage(const char *prog)
            "  -b, --force-path-b     Force Path B (identity, A12+)\n"
            "      --cpid <hex>       Override CPID (e.g. --cpid 0x8960)\n"
            "      --ecid <hex>       Override ECID (e.g. --ecid 0x1F70CB1331C)\n"
+           "  -V, --version          Print version and exit\n"
            "  -h, --help             Show this help message\n\n",
-           prog);
+           base);
     cli_flags_print_help();
 }
 
@@ -78,6 +87,7 @@ static int parse_args(int argc, char *argv[], cli_opts_t *opts)
         { "force-path-b",   no_argument,       NULL, 'b' },
         { "cpid",           required_argument, NULL, OPT_CPID },
         { "ecid",           required_argument, NULL, OPT_ECID },
+        { "version",        no_argument,       NULL, 'V' },
         { "help",           no_argument,       NULL, 'h' },
         { NULL, 0, NULL, 0 }
     };
@@ -93,7 +103,7 @@ static int parse_args(int argc, char *argv[], cli_opts_t *opts)
     opterr = 0;
 
     int c;
-    while ((c = getopt_long(argc, argv, "vndabh", longopts, NULL)) != -1) {
+    while ((c = getopt_long(argc, argv, "vndabhV", longopts, NULL)) != -1) {
         switch (c) {
         case 'v': opts->verbose        = 1; break;
         case 'n': opts->dry_run        = 1; break;
@@ -113,6 +123,7 @@ static int parse_args(int argc, char *argv[], cli_opts_t *opts)
             opts->has_ecid_override = 1;
             break;
         case 'h': print_usage(argv[0]); return 1;
+        case 'V': printf("tr4mpass %s\n", TR4MPASS_VERSION); return 1;
         case '?': /* unknown flag -- defer to cli_parse_bypass_flags */
             break;
         default:  print_usage(argv[0]); return -1;
@@ -240,8 +251,6 @@ int main(int argc, char *argv[])
     device_info_t dev;
     int ret;
 
-    print_banner();
-
     /*
      * Apply bypass-pipeline CLI overrides first so argv is still
      * pristine (main.c's getopt_long below will permute argv).
@@ -251,9 +260,14 @@ int main(int argc, char *argv[])
         return 1;
     }
 
+    /* --help/--version exit inside parse_args, so they stay banner-free
+     * and their output is safe to parse from a script. */
     ret = parse_args(argc, argv, &opts);
     if (ret != 0)
         return (ret > 0) ? 0 : 1;
+
+    print_banner();
+
     if (opts.verbose) {
         log_set_level(LOG_DEBUG);
         env_print_tr4mpass_summary();

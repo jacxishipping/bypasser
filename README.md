@@ -175,13 +175,36 @@ sudo dnf install -y \
 <details>
 <summary>Windows</summary>
 
-Native Windows is not supported. Install WSL first:
+Native Windows is supported via MSYS2 + MinGW-w64 -- no WSL needed.
 
-```powershell
-wsl --install
+Install [MSYS2](https://www.msys2.org/), open the **UCRT64** shell, and run:
+
+```bash
+pacman -Syu
+pacman -S --needed base-devel mingw-w64-ucrt-x86_64-toolchain \
+    mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-libusb \
+    mingw-w64-ucrt-x86_64-libimobiledevice mingw-w64-ucrt-x86_64-libirecovery \
+    mingw-w64-ucrt-x86_64-libplist mingw-w64-ucrt-x86_64-openssl \
+    mingw-w64-ucrt-x86_64-curl mingw-w64-ucrt-x86_64-libssh2
 ```
 
-Then open a WSL terminal and follow the Linux instructions.
+Then build and package a standalone folder:
+
+```bash
+cd /c/path/to/tr4mpass
+make
+make dist        # dist/ holds tr4mpass.exe plus every DLL it needs
+make zip         # optional: dist/tr4mpass-<version>-windows-x64.zip
+make onefile     # optional: single self-extracting exe instead of the folder
+```
+
+The exe carries a version resource and a Windows 7-11 application manifest
+(`res/tr4mpass.rc`, built with `windres`). `start.ps1` is the native launcher
+(the Windows counterpart of `start.sh`): it detects the device, guides you
+into DFU mode, then runs the tool.
+
+See [docs/WINDOWS.md](docs/WINDOWS.md) for details, the USB driver setup, and
+how the POSIX compatibility layer works.
 
 </details>
 

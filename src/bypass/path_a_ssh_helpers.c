@@ -8,13 +8,21 @@
 #include "bypass/path_a_ssh_internal.h"
 #include "util/log.h"
 
+#ifdef _WIN32
+#include "compat/win32_compat.h"
+#define TP_SSH_SOCK_INIT() win32_socket_init()
+#else
 #include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#define TP_SSH_SOCK_INIT() 0
+#define TP_SOCKET_CLOSE(s) close(s)
+#endif
+
 #include <errno.h>
 #include <fcntl.h>
-#include <netinet/in.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -65,7 +73,11 @@ ssh_tcp_connect(const char *host, int port)
     return (sock >= 0) ? sock : 0;
 #else
     struct sockaddr_in sa;
-    int sock = socket(AF_INET, SOCK_STREAM, 0);
+    int sock;
+
+    if (TP_SSH_SOCK_INIT() != 0)
+        return -1;
+    sock = socket(AF_INET, SOCK_STREAM, 0);
     if (sock < 0) {
         log_error("path_a_ssh: socket() failed: %s", strerror(errno));
         return -1;
@@ -75,13 +87,13 @@ ssh_tcp_connect(const char *host, int port)
     sa.sin_port   = htons((uint16_t)port);
     if (inet_pton(AF_INET, host, &sa.sin_addr) != 1) {
         log_error("path_a_ssh: invalid host '%s'", host);
-        close(sock);
+        TP_SOCKET_CLOSE(sock);
         return -1;
     }
     if (connect(sock, (struct sockaddr *)&sa, sizeof(sa)) != 0) {
         log_error("path_a_ssh: connect(%s:%d) failed: %s",
                   host, port, strerror(errno));
-        close(sock);
+        TP_SOCKET_CLOSE(sock);
         return -1;
     }
     return sock;
@@ -141,7 +153,7 @@ fail:
         libssh2_session_free(s->session);
     }
     if (s->sock >= 0)
-        close(s->sock);
+        TP_SOCKET_CLOSE(s->sock);
     free(s);
     ssh_global_exit();
     return -1;
@@ -289,7 +301,7 @@ ssh_close(ssh_sess_t *sess)
         libssh2_session_free(sess->session);
     }
     if (sess->sock >= 0)
-        close(sess->sock);
+        TP_SOCKET_CLOSE(sess->sock);
     free(sess);
     ssh_global_exit();
 }

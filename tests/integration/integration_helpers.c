@@ -57,6 +57,8 @@ write_blob(const char *path)
 void
 e2e_unset_all_env(void)
 {
+    /* Must mirror e2e_fixture_init()'s setenv() calls: a variable left
+     * behind by the previous test changes the next one's behaviour. */
     unsetenv("TR4MPASS_IBSS_PATH");
     unsetenv("TR4MPASS_IBEC_PATH");
     unsetenv("TR4MPASS_DEVICETREE_PATH");
@@ -82,9 +84,23 @@ e2e_fixture_init(e2e_fixture_t *fx)
         return -1;
     memset(fx, 0, sizeof(*fx));
 
+#ifdef _WIN32
+    {
+        const char *tmp = getenv("TEMP");
+
+        if (!tmp || !*tmp)
+            tmp = getenv("TMP");
+        if (!tmp || !*tmp)
+            tmp = ".";
+        snprintf(fx->base_dir, sizeof(fx->base_dir),
+                 "%s\\tr4mpass_e2e_%d", tmp, pid);
+    }
+    if (_mkdir(fx->base_dir) != 0 && errno != EEXIST) {
+#else
     snprintf(fx->base_dir, sizeof(fx->base_dir),
              "/tmp/tr4mpass_e2e_%d", pid);
     if (mkdir(fx->base_dir, 0755) != 0 && errno != EEXIST) {
+#endif
         fprintf(stderr, "e2e: mkdir %s failed: %s\n",
                 fx->base_dir, strerror(errno));
         return -1;

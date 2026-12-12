@@ -211,8 +211,8 @@ lockdownd_error_t lockdownd_start_service(lockdownd_client_t client,
         return LOCKDOWN_E_UNKNOWN_ERROR;
     svc->port = 0xB00B;
     svc->ssl_enabled = 0;
-    if (identifier)
-        svc->identifier = strdup(identifier);
+    /* The identifier is logged above; newer libimobiledevice releases
+     * dropped it from the public descriptor struct, so it is not stored. */
     *service = svc;
     return LOCKDOWN_E_SUCCESS;
 }
@@ -223,7 +223,6 @@ lockdownd_service_descriptor_free(lockdownd_service_descriptor_t service)
     mock_log_append("lockdownd_service_descriptor_free");
     if (!service)
         return LOCKDOWN_E_SUCCESS;
-    free(service->identifier);
     free(service);
     return LOCKDOWN_E_SUCCESS;
 }

@@ -9,12 +9,20 @@
  * success and timeout paths without opening real sockets.
  */
 
+#ifdef _WIN32
+#include "compat/win32_compat.h"
+#define TP_SOCKET_INIT()   win32_socket_init()
+#else
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#define TP_SOCKET_INIT()   0
+#define TP_SOCKET_CLOSE(s) close(s)
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
 
 #include "bypass/path_a_ramdisk_internal.h"
 #include "util/log.h"
@@ -27,6 +35,9 @@ poll_ssh_once(int port)
     int fd;
     struct sockaddr_in addr;
 
+    if (TP_SOCKET_INIT() != 0)
+        return -1;
+
     fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0)
         return -1;
@@ -37,10 +48,10 @@ poll_ssh_once(int port)
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
     if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
-        close(fd);
+        TP_SOCKET_CLOSE(fd);
         return 0;
     }
-    close(fd);
+    TP_SOCKET_CLOSE(fd);
     return -1;
 }
 

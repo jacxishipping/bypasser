@@ -1,0 +1,91 @@
+name: windows
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: MSYS2 UCRT64 build + tests
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            base-devel
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-libusb
+            mingw-w64-ucrt-x86_64-libimobiledevice
+            mingw-w64-ucrt-x86_64-libirecovery
+            mingw-w64-ucrt-x86_64-libplist
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-curl
+            mingw-w64-ucrt-x86_64-libssh2
+
+      - name: Build
+        run: make
+
+      - name: Unit tests
+        run: make test
+
+      - name: Mocked end-to-end tests
+        run: make test-mocks
+
+      - name: Package standalone folder
+        run: make zip
+
+      - name: Build single-file exe
+        run: make onefile
+
+      - name: Smoke test with a clean PATH
+        shell: pwsh
+        run: |
+          $tmp = Join-Path $env:RUNNER_TEMP 'tp_smoke'
+          Expand-Archive -Path (Get-ChildItem dist/tr4mpass-*-windows-x64.zip).FullName `
+                         -DestinationPath $tmp -Force
+          $env:PATH = "$env:SystemRoot\System32"
+          & "$tmp\tr4mpass.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "smoke test failed" }
+
+      - name: Single-file exe smoke test
+        shell: pwsh
+        run: |
+          $tmp = Join-Path $env:RUNNER_TEMP 'tp_onefile'
+          New-Item -ItemType Directory -Path $tmp -Force | Out-Null
+          Copy-Item (Get-ChildItem dist/tr4mpass-*-onefile.exe).FullName `
+                    (Join-Path $tmp 'tr4mpass-onefile.exe')
+          $env:PATH = "$env:SystemRoot\System32"
+          & (Join-Path $tmp 'tr4mpass-onefile.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw "one-file smoke test failed" }
+
+      - name: Launcher smoke test (-NoWait)
+        shell: powershell
+        run: |
+          $tmp = Join-Path $env:RUNNER_TEMP 'tp_smoke'
+          $env:PATH = "$env:SystemRoot\System32"
+          Set-Location $tmp
+          & .\start.ps1 -NoWait
+          # Exit code 1 means "no device attached", which is expected on a runner;
+          # anything else (e.g. 2, a PowerShell error) is a real failure.
+          if ($LASTEXITCODE -ne 1) { throw "launcher smoke test failed (exit $LASTEXITCODE)" }
+
+      - name: Upload distribution
+        uses: actions/upload-artifact@v4
+        with:
+          name: tr4mpass-windows-x64
+          path: |
+            dist/tr4mpass-*-windows-x64.zip
+            dist/tr4mpass-*-onefile.exe
+          if-no-files-found: error
